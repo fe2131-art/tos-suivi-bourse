@@ -1,0 +1,148 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Suivi Bourse 5.4.1 is a self-hosted
+    # stock portfolio tracker: record buys,
+    # sells, dividends and cash movements,
+    # and it fetches prices, values your
+    # positions and computes returns
+    # (time-weighted curve and XIRR) in one
+    # base currency. Open http://<NAS>:19063
+    # after install. Packaged unmodified
+    # from the upstream author's image
+    # paulbrissaud/suivi-bourse:5.4.1
+    # (version-pinned for amd64 and arm64,
+    # verified from the Docker Hub API),
+    # not latest. Licence: MIT (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt). Suivi Bourse
+    # is a project of its upstream author
+    # and the name is not used to endorse
+    # this package. It is a personal
+    # record-keeping tool, not financial
+    # advice.
+    image: paulbrissaud/suivi-bourse:5.4.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # All state is one embedded DuckDB file
+    # (suivi-bourse.duckdb) under /data,
+    # kept in the app data folder on the
+    # NAS; no external database is needed.
+    # That file also holds any AI provider
+    # keys and notification secrets you
+    # enter, in clear text, so protect
+    # backups of the app data folder like
+    # the financial records themselves.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Web UI on port 19063 (8080 inside the
+    # container, the only published port).
+    # The same port also serves /api and
+    # the /mcp endpoint for AI agents.
+    # WARNING: a new installation has NO
+    # access code, and the page is plain
+    # HTTP, so anyone who can reach port
+    # 19063 can read and change the whole
+    # portfolio, including through /api
+    # and /mcp. Immediately after install,
+    # before entering or importing any
+    # data, set the six-digit access code
+    # in Settings, then Security; from
+    # then on the pages, /api and /mcp
+    # require the code (or an access token
+    # you create there). Until the code is
+    # set, and whenever it is off, keep
+    # port 19063 on a trusted LAN only,
+    # never expose it directly to the
+    # internet or through port forwarding,
+    # and reach it from outside only
+    # through a VPN or an authenticating
+    # HTTPS reverse proxy. If you forget
+    # the code, start the app once with
+    # the environment variable
+    # SB_RESET_AUTH=1 to clear it (your
+    # data is kept), then remove the
+    # variable again.
+    ports:
+      - "19063:8080"
+    # No secret is written in this file and
+    # none is needed; the access code is
+    # set in the app and stored only as a
+    # scrypt hash in the data file.
+    # OpenTelemetry export is disabled
+    # here (it is already off unless an
+    # OTLP endpoint is configured).
+    # Third-party communication: price,
+    # history, search and exchange-rate
+    # requests go to Yahoo Finance naming
+    # the securities and currency pairs
+    # you follow (amounts and quantities
+    # are not sent); open-market symbols
+    # are polled about every two minutes
+    # by default and history is backfilled
+    # in the background. The server also
+    # asks api.github.com at most every
+    # six hours whether a newer release is
+    # out (only its IP address and a
+    # User-Agent leave the NAS); turn off
+    # Report new versions on the System
+    # page to stop that. Importing a
+    # tax-model preset downloads it from
+    # the documentation site, and
+    # importing a theme fetches it from
+    # tweakcn.com. The optional AI agent
+    # stays disabled until you enter your
+    # own provider key; only then are your
+    # questions and the figures it reads
+    # sent to that provider. Notification
+    # channels (ntfy, e-mail, webhook,
+    # Apprise) send only if you configure
+    # them. No other telemetry is sent.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - OTEL_SDK_DISABLED=true
+      - no_proxy=127.0.0.1,localhost
+    # Runs as the unprivileged user
+    # 1000:1000 from the first process,
+    # the appuser the upstream image
+    # declares (USER appuser, created by
+    # useradd with the default first uid
+    # 1000); there is no root phase. Its
+    # writes are the data file under /data
+    # and cache under /tmp. No privileged
+    # mode, host networking or devices
+    # are used.
+    user: "1000:1000"
+    # Real probe: the image's own
+    # healthcheck, an HTTP request to the
+    # app's /health endpoint on 127.0.0.1
+    # inside the container, needing no
+    # credential. It stays reachable
+    # without the access code by design.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % ((os.environ.get('SB_WEB_PORT') or '').strip() or '8080'), timeout=4).read()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    # Third-party API disclosure: prices,
+    # history, search and exchange rates
+    # are fetched from Yahoo Finance
+    # naming the securities you follow;
+    # a release check asks api.github.com
+    # at most every six hours and can be
+    # turned off on the System page; the
+    # optional AI agent and notification
+    # channels send nothing until you
+    # configure them with your own keys
+    # or addresses. A new installation has
+    # no access code: set one in Settings,
+    # then Security, before entering data,
+    # and never expose port 19063
+    # directly to the internet.
+
+x-app-meta:
+  web:
+    port: 19063
+    protocol: http
